@@ -129,6 +129,17 @@ test("gate do the-judge: approve só sem achado, carryover nem pedido humano abe
   assert.match(gate([], "APPROVE", { open_human_asks: undefined }), /open_human_asks/);
 });
 
+test("gate do the-judge: --full-rereview aceita achado novo não-bloqueante em rodada >= 2", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gate-"));
+  const file = path.join(dir, "findings.json");
+  const summary = "## Veredito\nREQUEST_CHANGES\n## Desde a última rodada\n- ✔ x\n<details>\n<summary>Como verifiquei</summary>\n\nx\n\n</details>";
+  const major = { path: "a.js", line: 1, severity: "should-fix", body: "🟠 Erro em a.js:1.", evidence: [{ type: "internal", ref: "a.js:1" }] };
+  fs.writeFileSync(file, JSON.stringify({ verdict: "REQUEST_CHANGES", summary, findings: [major], open_human_asks: 0, round: 3, carryover: {} }));
+  const run = (...flags) => spawnSync("python3", [fileURLToPath(new URL("../skills/the-judge/scripts/review_gate.py", import.meta.url)), file, ...flags], { encoding: "utf8" }).stdout;
+  assert.match(run(), /may only post NEW blockers/);
+  assert.match(run("--full-rereview"), /PASS/);
+});
+
 test("gate do the-judge: summary abre no veredito, trilha em <details> e sem seção vazia", () => {
   const gate = (summary, extra = {}) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gate-"));

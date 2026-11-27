@@ -27,14 +27,20 @@ Leia `{{skillDir}}/SKILL.md` e siga esse skill (`the-judge`) com os argumentos
   sugestão de achado anterior, confira os efeitos dela além da linha corrigida
   (fallback que passa a valer, outro chamador da mesma função, ramo que muda),
   com `file:line`.
+- Re-review é completo (modo "Full re-review" do Convergence Contract): com
+  reviews anteriores de `{{me}}`, a rodada continua sendo N para o ledger e o
+  `Desde a última rodada`, mas todos os passes rodam de novo sobre o diff
+  inteiro e qualquer achado novo entra, em qualquer severidade. Achado que já
+  estava visível num commit revisado antes sai marcado como "escapou da rodada
+  N". Rode o gate com `--full-rereview`.
 - Não há dependências instaladas. Não rode lint, typecheck nem testes e não
   instale nada: a escada determinística do Step 1 vem do CI. Leia
   `gh pr checks {{pr}}` e, para job que falhou, `gh run view <run-id> --log-failed`.
   Registre em "Como verifiquei" o resultado do CI numa linha, sem interpretar; job ainda
   rodando entra como pendente. O que o CI já acusa fica fora dos achados; job
   falhando por causa do PR entra no Veredito. Os scans determinísticos
-  (`scan_bypasses.py`, `scan_duplicates.py`) e o gate (`review_gate.py`) rodam
-  normalmente.
+  (`scan_bypasses.py`, `scan_duplicates.py`) e o gate
+  (`review_gate.py <findings.json> --full-rereview`) rodam normalmente.
 - Grave o `findings.json` em `{{scratch}}/findings.json`.
 - O `summary` segue o "Summary Body Template" do skill com os títulos em
   português: `Veredito`, `Desde a última rodada`, `Outros pontos`,

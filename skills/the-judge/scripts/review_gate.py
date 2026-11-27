@@ -152,7 +152,7 @@ def check_verdict(verdict: str, findings: list, carryover: dict, open_human_asks
     return []
 
 
-def check_round(round_n: int, data: dict, findings: list, summary: str) -> list:
+def check_round(round_n: int, data: dict, findings: list, summary: str, full_rereview: bool = False) -> list:
     v = []
     if not isinstance(round_n, int) or round_n < 1:
         return [f"ROUND: 'round' must be an integer >= 1, got {round_n!r}"]
@@ -161,7 +161,7 @@ def check_round(round_n: int, data: dict, findings: list, summary: str) -> list:
         if not isinstance(carry, dict):
             v.append("ROUND: round >= 2 requires 'carryover' with counts of still-open previous findings (zeros allowed)")
         for f in findings:
-            if f.get("severity") != "blocker":
+            if not full_rereview and f.get("severity") != "blocker":
                 v.append(f"ROUND: round {round_n} may only post NEW blockers; '{f.get('severity')}' at {f.get('path', '?')} belongs in 'Since the last round' or nowhere")
         if not RESOLUTION_HEADING.search(summary):
             v.append("ROUND: round >= 2 summary requires a 'Since the last round' section mapping every previous finding")
@@ -173,11 +173,14 @@ def check_round(round_n: int, data: dict, findings: list, summary: str) -> list:
 
 
 def main() -> int:
-    if len(sys.argv) != 2:
-        print("usage: review_gate.py findings.json", file=sys.stderr)
+    args = sys.argv[1:]
+    full_rereview = "--full-rereview" in args
+    args = [a for a in args if a != "--full-rereview"]
+    if len(args) != 1:
+        print("usage: review_gate.py findings.json [--full-rereview]", file=sys.stderr)
         return 2
     try:
-        data = json.loads(open(sys.argv[1], encoding="utf-8").read())
+        data = json.loads(open(args[0], encoding="utf-8").read())
     except (OSError, json.JSONDecodeError) as e:
         print(f"malformed input: {e}", file=sys.stderr)
         return 2
@@ -207,7 +210,7 @@ def main() -> int:
     for i, f in enumerate(findings, 1):
         violations += check_finding(i, f)
     violations += check_summary(summary)
-    violations += check_round(round_n, data, findings, summary)
+    violations += check_round(round_n, data, findings, summary, full_rereview)
     if verdict in VERDICTS:
         violations += check_verdict(verdict, findings, carryover, open_human_asks)
         if verdict not in summary:

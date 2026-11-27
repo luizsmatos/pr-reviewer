@@ -58,6 +58,8 @@ Do not fix anything as part of the review. Fixing is the next step, decided by t
 | nit | 🟡 | Minor, worth fixing in this PR. Capped at 5 inline; overflow counted in summary | COMMENT |
 | pre-existing | 🟣 | Bug the PR did not introduce, in code the PR changes or calls, fixable within this PR. Summary only, never inline | COMMENT |
 
+**Severity floor.** A defect whose consequence lands on the user or the data is at least 🟠, however small the fix: a wrong or `NaN` value persisted, a record written partially or to the wrong place, a loading state, lock or spinner that never releases, a user action or authorization silently lost, an unhandled promise rejection, a guard that lets through the exact case the PR says it fixes. 🟡 is for code health with no runtime consequence (naming, dead state, comment language, a test that could be tighter). When unsure between 🟡 and 🟠 for a runtime defect, pick 🟠 (dev#9962: `NaN` written on partial consumption was posted as 🟡 and the human reviewer had to escalate it).
+
 Verdict mapping: any 🔴 or 🟠, REQUEST_CHANGES. Otherwise any 🟡 or 🟣, COMMENT. APPROVE only when nothing is left to fix: zero findings, zero carryover, and no open ask from a human reviewer (`open_human_asks` is 0). APPROVE carries no inline comments.
 
 A pre-existing finding that proposes a fix also states what else changes when the fix lands: fallbacks that start firing, other callers of the changed function, branches that flip. A fix that turns dead code live is reviewed as new code (dev#9773: making `onlyAlphanumeric` return `""` would activate a hard-coded `"01234567890"` PIX key, a valid third-party CPF).
@@ -238,6 +240,8 @@ The Judge is decisive: it converges reviews instead of stretching them. Round 1 
 **Round cap.** By round 3, every remaining open finding is either fixed, converted to a follow-up issue by agreement, or escalated out of the thread. The Judge never runs a fourth round on the same finding set.
 
 **Approval bar.** Approve only when nothing worth fixing is left: no open finding of any severity, no open carryover, and no open ask from a human reviewer. There is no "approve with nits": a nit worth raising is worth a COMMENT, and one not worth a COMMENT is not raised. The guard against scope creep is the bar for raising a finding, not the verdict: polish the author would not reasonably fix in this PR is killed in Step 4.
+
+**Full re-review mode.** When the invocation says re-reviews are full (an unattended reviewer whose human peers re-hunt the whole diff every round), item 2 above does not apply: every round reviews the whole diff with all passes, raises any finding at any severity, and labels one that was already visible in an earlier reviewed commit as "missed in round N". Item 1, declined findings and the ledger still apply. Run the gate with `--full-rereview`.
 
 The gate enforces the mechanical half of this contract: with `"round": 2` or higher it rejects any non-blocker finding, requires the `Since the last round` section, and requires `carryover` so the verdict reflects still-open previous findings.
 

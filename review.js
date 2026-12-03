@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { runClaude } from "./cli-output.js";
 import { countBySeverity, draftFile, parseDraft, renderDraft } from "./draft.js";
-import { parsePrRef } from "./gh.js";
+import { fetchLogin, parsePrRef } from "./gh.js";
 
 // O PR é texto de terceiros com um agent lendo: nada de git/gh amplos (o clone
 // tem origin e credencial de push) e nada de rodar código do PR (lint, testes).
@@ -66,7 +66,7 @@ export function createReviewer({ config, run, debit, claude = runClaude }) {
   const template = fs.readFileSync(config.promptFile, "utf8");
   const git = (cwd, ...args) => run("git", args, { cwd });
   let me;
-  const ghLogin = () => (me ??= run(config.ghBin, ["api", "user", "--jq", ".login"]).trim());
+  const ghLogin = () => (me ??= fetchLogin({ run, config }));
 
   return async function review(key) {
     const ref = parsePrRef(key);

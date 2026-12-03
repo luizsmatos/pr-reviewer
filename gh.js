@@ -38,6 +38,43 @@ export function pollRequested({ run: exec = run, config }) {
     }));
 }
 
+export function fetchLogin({ run: exec = run, config }) {
+  return exec(config.ghBin, ["api", "user", "--jq", ".login"]).trim();
+}
+
+const OPINIONS = new Set(["APPROVED", "CHANGES_REQUESTED", "DISMISSED"]);
+
+// Vale o último parecer de cada pessoa (comentário solto não desfaz um pedido de
+// mudança). O pedido só segura o PR enquanto o head é o commit em que foi feito:
+// o GitHub mantém CHANGES_REQUESTED depois do push de correção, e aí a espera
+// nunca acabaria. O pedido do próprio daemon não conta: o re-pedido de review
+// depois dele é o sinal para revisar de novo.
+export function blockingReviewer(reviews, headSha, me) {
+  const latest = new Map();
+  for (const review of reviews) {
+    if (OPINIONS.has(review.state)) {
+      latest.set(review.user, review);
+    }
+  }
+  const blocking = [...latest.values()].find((r) => r.state === "CHANGES_REQUESTED" && r.user !== me && r.commit_id === headSha);
+  return blocking?.user ?? null;
+}
+
+// gh falhando ou PR fechado vira "ninguém segura": o review segue e decide.
+export function fetchBlocker({ run: exec = run, config, slug, pr, login }) {
+  try {
+    const info = JSON.parse(exec(config.ghBin, ["pr", "view", String(pr), "-R", slug, "--json", "state,headRefOid"]));
+    if (info.state !== "OPEN") {
+      return null;
+    }
+    const out = exec(config.ghBin, ["api", "--paginate", `repos/${slug}/pulls/${pr}/reviews`, "--jq", ".[] | {user: .user.login, state, commit_id}"]);
+    const reviews = out.split("\n").filter(Boolean).map((line) => JSON.parse(line));
+    return blockingReviewer(reviews, info.headRefOid, login());
+  } catch {
+    return null;
+  }
+}
+
 // Sem checks (ou gh falhando) vira lista vazia: o ciGate espera a carência e revisa.
 export function fetchChecks({ run: exec = run, config, slug, pr }) {
   try {

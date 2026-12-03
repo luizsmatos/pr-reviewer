@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { loadConfig } from "../config.js";
 import { test } from "node:test";
 import { countBySeverity, parseDraft, renderDraft } from "../draft.js";
-import { ciGate, fetchChecks, parsePrRef, pollRequested } from "../gh.js";
+import { blockingReviewer, ciGate, fetchBlocker, fetchChecks, parsePrRef, pollRequested } from "../gh.js";
 import { buildReview, diffLines } from "../publish.js";
 import { budgetLeft, debit, mergeRequested } from "../state.js";
 import { fetchThreads } from "../review.js";
@@ -214,6 +214,33 @@ test("fetchChecks trata erro do gh como nenhum check", () => {
   const config = { ghBin: "gh" };
   assert.deepEqual(fetchChecks({ config, slug: "o/r", pr: 1, run: () => '[{"bucket":"pass"}]' }), [{ bucket: "pass" }]);
   assert.deepEqual(fetchChecks({ config, slug: "o/r", pr: 1, run: () => { throw new Error("no checks reported"); } }), []);
+});
+
+test("pedido de mudança de outra pessoa segura o PR só enquanto o head não anda", () => {
+  const OLD = "b".repeat(40);
+  const review = (user, state, commit_id = SHA) => ({ user, state, commit_id });
+
+  assert.equal(blockingReviewer([review("ana", "CHANGES_REQUESTED")], SHA, "eu"), "ana");
+  assert.equal(blockingReviewer([review("ana", "CHANGES_REQUESTED"), review("ana", "COMMENTED")], SHA, "eu"), "ana", "comentário não desfaz o pedido");
+  assert.equal(blockingReviewer([review("ana", "CHANGES_REQUESTED", OLD)], SHA, "eu"), null, "push depois do pedido libera");
+  assert.equal(blockingReviewer([review("ana", "CHANGES_REQUESTED"), review("ana", "APPROVED")], SHA, "eu"), null);
+  assert.equal(blockingReviewer([review("ana", "DISMISSED")], SHA, "eu"), null);
+  assert.equal(blockingReviewer([review("eu", "CHANGES_REQUESTED")], SHA, "eu"), null, "pedido do próprio daemon não segura");
+  assert.equal(blockingReviewer([review("ana", "APPROVED"), review("bia", "CHANGES_REQUESTED")], SHA, "eu"), "bia");
+  assert.equal(blockingReviewer([], SHA, "eu"), null);
+});
+
+test("fetchBlocker lê head e reviews, e não segura PR fechado nem com gh falhando", () => {
+  const config = { ghBin: "gh" };
+  const login = () => "eu";
+  const gh = (state) => (_bin, args) =>
+    args[0] === "pr"
+      ? JSON.stringify({ state, headRefOid: SHA })
+      : `{"user":"ana","state":"CHANGES_REQUESTED","commit_id":"${SHA}"}\n{"user":"eu","state":"COMMENTED","commit_id":"${SHA}"}\n`;
+
+  assert.equal(fetchBlocker({ config, slug: "o/r", pr: 1, login, run: gh("OPEN") }), "ana");
+  assert.equal(fetchBlocker({ config, slug: "o/r", pr: 1, login, run: gh("MERGED") }), null);
+  assert.equal(fetchBlocker({ config, slug: "o/r", pr: 1, login, run: () => { throw new Error("HTTP 502"); } }), null);
 });
 
 test("fetchThreads grava as threads no scratch e lista as que falharam", () => {

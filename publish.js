@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { draftFile, parseDraft } from "./draft.js";
-import { parsePrRef } from "./gh.js";
+import { fetchLogin, parsePrRef } from "./gh.js";
 
 const EVENTS = { comment: "COMMENT", request_changes: "REQUEST_CHANGES", approve: "APPROVE" };
 
@@ -77,7 +77,7 @@ export function publish({ config, run, state, ref, force = false, now = () => ne
   const draft = parseDraft(fs.readFileSync(draftFile(config.stateDir, parsed), "utf8"), parsed);
 
   const info = JSON.parse(gh("pr", "view", String(pr), "-R", slug, "--json", "headRefOid,baseRefName,author"));
-  if (info.author?.login === gh("api", "user", "--jq", ".login").trim()) {
+  if (info.author?.login === fetchLogin({ run, config })) {
     throw new Error("PR seu: o review fica no rascunho, não vai para o GitHub");
   }
   if (info.headRefOid !== draft.meta.head_sha && !force) {

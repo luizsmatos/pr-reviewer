@@ -9,6 +9,7 @@ gh search prs --review-requested=@me   (a cada POLL_INTERVAL_S)
         │  PR novo, aberto, não-draft, org em ALLOWED_ORGS
         ▼
 fila serial em ~/.pr-reviewer/state.json  (MAX_PER_DAY por dia, sem limite por padrão)
+        │  outra pessoa pediu mudança no head atual? → waiting_changes, até o head andar
         │  CI ainda rodando? → waiting_ci, checado a cada polling (até CHECKS_MAX_WAIT_MIN)
         │  clone em repos/<org>/<repo>, worktree no head do PR
         ▼
@@ -76,7 +77,7 @@ confere se o skill e o prompt existem.
 |---|---|
 | `node index.js` | sobe o daemon (polling + fila) |
 | `status` | orçamento do dia e itens por status |
-| `review <url>` | enfileira à mão, mesmo já visto (re-review), sem esperar o CI |
+| `review <url>` | enfileira à mão, mesmo já visto (re-review), sem esperar o CI nem a correção pedida por outra pessoa |
 | `publish <org>/<repo>#<n> [--force]` | posta o rascunho no GitHub |
 | `skip <org>/<repo>#<n>` | marca `skipped`, mantém o rascunho |
 | `retry <org>/<repo>#<n>` | reenfileira um `failed` |
@@ -90,6 +91,14 @@ confere se o skill e o prompt existem.
   terminou com falha também libera o review, que cita o job no Resumo. Passados
   `CHECKS_MAX_WAIT_MIN` (45 por padrão), ou 5 min sem nenhum check, revisa assim
   mesmo. O orçamento só é debitado quando o review começa.
+- **Não revisa o que já vai mudar.** Se outra pessoa pediu mudança
+  (`CHANGES_REQUESTED`) no commit que é o head do PR, o item vira
+  `waiting_changes`, a fila segue e nada é debitado. A cada polling a espera é
+  checada de novo e acaba quando o PR recebe push, ou quando quem pediu aprova
+  ou tem o review dispensado; aí o PR passa pela espera do CI e é revisado.
+  Comentário solto de quem pediu não desfaz o pedido. O pedido de mudança do
+  próprio daemon não segura nada. Não há teto de tempo: para revisar mesmo
+  assim, `review <url>`.
 - **Primeira execução não revisa o backlog.** O que já pedia review vira
   `skipped`; use `review <url>` para o que quiser.
 - **Depois de publicado, re-revisa só com novo pedido de review** ("Re-request

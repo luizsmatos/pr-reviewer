@@ -5,7 +5,7 @@ import { execFile } from "node:child_process";
 import { formatUsage } from "./cli-output.js";
 import { loadConfig } from "./config.js";
 import { draftFile } from "./draft.js";
-import { ciGate, fetchChecks, parsePrRef, pollRequested, run } from "./gh.js";
+import { ciGate, fetchBlocker, fetchChecks, fetchLogin, parsePrRef, pollRequested, run } from "./gh.js";
 import { publish } from "./publish.js";
 import { createReviewer } from "./review.js";
 import { budgetLeft, createState, debit, mergeRequested } from "./state.js";
@@ -84,12 +84,30 @@ function autoPublish(key) {
   }
 }
 
+let me;
+const ghLogin = () => (me ??= fetchLogin({ config }));
+
+// Outra pessoa pediu mudança no head atual: o PR vai mudar, então o item vai
+// para waiting_changes sem gastar orçamento e é checado a cada polling. Sai da
+// espera com push novo, dismiss ou approve de quem pediu.
+function changesReady(key) {
+  const { org, repo, pr } = parsePrRef(key);
+  const blocker = fetchBlocker({ config, slug: `${org}/${repo}`, pr, login: ghLogin });
+  if (!blocker) {
+    return true;
+  }
+  state.update((data) => {
+    if (data.items[key].status !== "waiting_changes") {
+      log(`${key}: aguardando a correção pedida por ${blocker}`);
+    }
+    Object.assign(data.items[key], { status: "waiting_changes", blockedBy: blocker, waitingSince: null, pendingChecks: null });
+  });
+  return false;
+}
+
 // Item com CI rodando vai para waiting_ci e a fila segue; a cada polling os
 // waiting_ci são checados de novo, antes dos queued.
 function ciReady(key, item) {
-  if (item.ciSkip) {
-    return true;
-  }
   const { org, repo, pr } = parsePrRef(key);
   const checks = fetchChecks({ config, slug: `${org}/${repo}`, pr });
   const gate = ciGate(checks, item.waitingSince, nowIso(), config.checksMaxWaitMin);
@@ -117,11 +135,11 @@ async function drain(review) {
       }
       const keys = Object.keys(data.items).filter((k) => !deferred.has(k));
       const by = (status) => keys.filter((k) => data.items[k].status === status);
-      return [...by("waiting_ci"), ...by("queued")].map((k) => [k, data.items[k]]);
+      return [...by("waiting_ci"), ...by("waiting_changes"), ...by("queued")].map((k) => [k, data.items[k]]);
     });
     let key = null;
     for (const [k, item] of candidates) {
-      if (ciReady(k, item)) {
+      if (item.skipWaits || (changesReady(k) && ciReady(k, item))) {
         key = k;
         break;
       }
@@ -131,7 +149,7 @@ async function drain(review) {
       return;
     }
     state.update((data) => {
-      Object.assign(data.items[key], { status: "reviewing", waitingSince: null, pendingChecks: null, ciSkip: false });
+      Object.assign(data.items[key], { status: "reviewing", waitingSince: null, pendingChecks: null, blockedBy: null, skipWaits: false });
     });
     log(`revisando ${key}`);
     const result = await review(key).catch((error) => ({ status: "failed", error: firstLine(error).slice(0, 500) }));
@@ -185,6 +203,7 @@ function status() {
       item.status === "drafted" ? `${item.verdict}, ${item.findings} → ${draftFile(config.stateDir, parsePrRef(key))}${item.error ? `\n           ${item.error}` : ""}` :
       item.status === "published" ? item.reviewUrl :
       item.status === "publishing" ? "interrompido no meio da publicação — confira o PR no GitHub antes de rodar publish" :
+      item.status === "waiting_changes" ? `aguardando a correção pedida por ${item.blockedBy}` :
       item.status === "waiting_ci" ? `aguardando CI há ${Math.round((Date.now() - Date.parse(item.waitingSince)) / 60_000)} min (${item.pendingChecks} pendente(s))` :
       item.error ?? "";
     console.log(`${item.status.padEnd(10)} ${key} — ${item.title ?? ""}${extra ? `\n           ${extra}` : ""}${item.usage ? `\n           ${formatUsage(item.usage)}` : ""}`);
@@ -212,7 +231,7 @@ function doctor() {
     ["claude", () => run(config.claudeBin, ["--version"]).trim()],
     ["skill", () => (fs.statSync(path.join(config.skillDir, "SKILL.md")), config.skillDir)],
     ["prompt", () => (fs.statSync(config.promptFile), config.promptFile)],
-    ["gh", () => `logado como ${run(config.ghBin, ["api", "user", "--jq", ".login"]).trim()}`],
+    ["gh", () => `logado como ${ghLogin()}`],
     ["busca de PRs", () => `${pollRequested({ config }).length} PR(s) pedindo seu review`],
     ["disco", () => {
       const stat = fs.statfsSync(config.stateDir);
@@ -239,7 +258,7 @@ const [command, arg, ...rest] = process.argv.slice(2);
 const commands = {
   status,
   doctor,
-  review: () => setStatus(arg, "queued", { url: arg, queuedAt: nowIso(), staleRequeues: 0, ciSkip: true }),
+  review: () => setStatus(arg, "queued", { url: arg, queuedAt: nowIso(), staleRequeues: 0, skipWaits: true }),
   retry: () => setStatus(arg, "queued", { queuedAt: nowIso(), staleRequeues: 0 }),
   skip: () => setStatus(arg, "skipped"),
   publish: () => console.log(`publicado: ${publish({ config, run, state, ref: arg, force: rest.includes("--force") })}`),

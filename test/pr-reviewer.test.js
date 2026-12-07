@@ -9,7 +9,8 @@ import { test } from "node:test";
 import { countBySeverity, parseDraft, renderDraft } from "../draft.js";
 import { blockingReviewer, ciGate, fetchBlocker, fetchChecks, parsePrRef, pollRequested } from "../gh.js";
 import { buildReview, diffLines } from "../publish.js";
-import { budgetLeft, debit, mergeRequested } from "../state.js";
+import { budgetLeft, debit, mergeRequested, refund } from "../state.js";
+import { usageLimitReset } from "../usage-limit.js";
 import { fetchThreads } from "../review.js";
 
 const REF = { org: "acme", repo: "app", pr: 12 };
@@ -256,4 +257,26 @@ test("fetchThreads grava as threads no scratch e lista as que falharam", () => {
   assert.deepEqual(calls, ["repos/o/r/pulls/7/reviews", "repos/o/r/pulls/7/comments", "repos/o/r/issues/7/comments"]);
   assert.equal(fs.readFileSync(path.join(scratch, "inline-comments.jsonl"), "utf8"), '{"user":"ana","body":"ok"}\n');
   assert.equal(fs.existsSync(path.join(scratch, "issue-comments.jsonl")), false);
+});
+
+test("limite de uso: reset em hora local do fuso citado, no mesmo dia ou no seguinte", () => {
+  const now = new Date("2026-12-04T19:51:30Z");
+  const msg = (reset) => `You've hit your 5-hour limit · resets ${reset} (America/Sao_Paulo)`;
+  assert.equal(usageLimitReset(msg("6:40pm"), now), "2026-12-04T21:41:00.000Z");
+  assert.equal(usageLimitReset(msg("1:40pm"), now), "2026-12-05T16:41:00.000Z");
+  assert.equal(usageLimitReset(msg("9pm"), now), "2026-12-05T00:01:00.000Z");
+  assert.equal(usageLimitReset("You've hit your weekly limit · resets Dec 9, 9am (America/Sao_Paulo)", now), "2026-12-09T12:01:00.000Z");
+  assert.equal(usageLimitReset("You've hit your 5-hour limit", now), "2026-12-04T20:52:30.000Z");
+  assert.equal(usageLimitReset("claude saiu: erro de rede", now), null);
+});
+
+test("refund devolve o débito do dia e não fica negativo", () => {
+  const data = { budget: { day: "2026-12-04", used: 1 } };
+  refund(data, "2026-12-04");
+  assert.equal(data.budget.used, 0);
+  refund(data, "2026-12-04");
+  assert.equal(data.budget.used, 0);
+  data.budget.used = 2;
+  refund(data, "2026-12-05");
+  assert.equal(data.budget.used, 2);
 });

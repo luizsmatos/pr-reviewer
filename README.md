@@ -91,6 +91,11 @@ confere se o skill e o prompt existem.
   terminou com falha também libera o review, que cita o job no Resumo. Passados
   `CHECKS_MAX_WAIT_MIN` (45 por padrão), ou 5 min sem nenhum check, revisa assim
   mesmo. O orçamento só é debitado quando o review começa.
+- **Pausa no limite de uso do claude.** Quando o CLI responde com o limite de
+  uso (de 5 horas ou semanal), o PR volta para `queued`, a vaga do orçamento é
+  devolvida e a fila inteira para até o horário de reset que a mensagem informa,
+  mais 1 min (1 h quando a mensagem não traz horário). `status` mostra até
+  quando a fila está pausada.
 - **Não revisa o que já vai mudar.** Se outra pessoa pediu mudança
   (`CHANGES_REQUESTED`) no commit que é o head do PR, o item vira
   `waiting_changes`, a fila segue e nada é debitado. A cada polling a espera é

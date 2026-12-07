@@ -3,6 +3,7 @@ import path from "node:path";
 import { runClaude } from "./cli-output.js";
 import { countBySeverity, draftFile, parseDraft, renderDraft } from "./draft.js";
 import { fetchLogin, parsePrRef } from "./gh.js";
+import { usageLimitReset } from "./usage-limit.js";
 
 // O PR é texto de terceiros com um agent lendo: nada de git/gh amplos (o clone
 // tem origin e credencial de push) e nada de rodar código do PR (lint, testes).
@@ -56,6 +57,10 @@ export function fetchThreads({ run, ghBin, slug, pr, scratch }) {
     }
   }
   return missing;
+}
+
+function firstLineOf(text) {
+  return String(text).trim().split("\n")[0].slice(0, 300);
 }
 
 export function renderPrompt(vars, template) {
@@ -126,6 +131,10 @@ export function createReviewer({ config, run, debit, claude = runClaude }) {
           timeoutMs: config.reviewTimeoutMin * 60_000,
         });
         item.usage = out.usage;
+        const resetAt = out.ok ? null : usageLimitReset(`${out.stdout}\n${out.stderr}`);
+        if (resetAt) {
+          return { ...item, status: "paused", resetAt, error: firstLineOf(out.stdout || out.stderr) };
+        }
         if (out.timedOut) {
           failure = `timeout de ${config.reviewTimeoutMin} min`;
           break;

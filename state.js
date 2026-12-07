@@ -65,6 +65,12 @@ export function budgetLeft(data, day, maxPerDay) {
   return data.budget.day === day ? maxPerDay - data.budget.used : maxPerDay;
 }
 
+export function refund(data, day) {
+  if (data.budget.day === day && data.budget.used > 0) {
+    data.budget.used -= 1;
+  }
+}
+
 export function debit(data, day, maxPerDay) {
   if (budgetLeft(data, day, maxPerDay) <= 0) {
     return false;

@@ -8,7 +8,7 @@ import { draftFile } from "./draft.js";
 import { ciGate, fetchBlocker, fetchChecks, fetchLogin, parsePrRef, pollRequested, run } from "./gh.js";
 import { publish } from "./publish.js";
 import { createReviewer } from "./review.js";
-import { budgetLeft, createState, debit, mergeRequested } from "./state.js";
+import { budgetLeft, createState, debit, mergeRequested, refund } from "./state.js";
 
 const config = loadConfig();
 fs.mkdirSync(path.join(config.stateDir, "reviews"), { recursive: true });
@@ -126,11 +126,29 @@ function ciReady(key, item) {
   return true;
 }
 
+function isPaused(data) {
+  return Boolean(data.pausedUntil) && Date.parse(data.pausedUntil) > Date.now();
+}
+
+// Limite de uso do claude não é falha do PR: o item volta para a fila sem gastar
+// o orçamento e a fila inteira para até o reset, em vez de queimar os próximos.
+function pauseUntil(key, { resetAt, error }) {
+  state.update((data) => {
+    data.pausedUntil = resetAt;
+    data.items[key].status = "queued";
+    data.items[key].error = null;
+    refund(data, today());
+  });
+  const until = new Date(resetAt).toLocaleString("pt-BR");
+  log(`${key}: limite de uso do claude — fila pausada até ${until} (${error})`);
+  notify(`limite de uso do claude — fila pausada até ${until}`);
+}
+
 async function drain(review) {
   const deferred = new Set();
   for (;;) {
     const candidates = state.update((data) => {
-      if (budgetLeft(data, today(), config.maxPerDay) <= 0) {
+      if (isPaused(data) || budgetLeft(data, today(), config.maxPerDay) <= 0) {
         return [];
       }
       const keys = Object.keys(data.items).filter((k) => !deferred.has(k));
@@ -153,6 +171,10 @@ async function drain(review) {
     });
     log(`revisando ${key}`);
     const result = await review(key).catch((error) => ({ status: "failed", error: firstLine(error).slice(0, 500) }));
+    if (result.status === "paused") {
+      pauseUntil(key, result);
+      return;
+    }
     state.update((data) => Object.assign(data.items[key], result, { reviewedAt: nowIso() }));
     const detail = result.status === "drafted" ? result.findings : result.error;
     log(`${key}: ${result.status} — ${detail}`);
@@ -194,6 +216,9 @@ async function daemon() {
 function status() {
   const data = state.read();
   console.log(`orçamento de hoje: ${budgetLeft(data, today(), config.maxPerDay)}/${config.maxPerDay} livres`);
+  if (isPaused(data)) {
+    console.log(`fila pausada pelo limite de uso do claude até ${new Date(data.pausedUntil).toLocaleString("pt-BR")}`);
+  }
   const entries = Object.entries(data.items);
   if (entries.length === 0) {
     console.log("nenhum PR visto ainda");

@@ -144,5 +144,5 @@ confere se o skill e o prompt existem.
 `skills/the-judge` é o skill The Judge, de Felipe Rodrigues
 ([github.com/felipfr](https://github.com/felipfr)), licença
 [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/). Esta cópia foi modificada
-(versão 1.6.0): veredito sem "approve com nits", pré-existente só quando cabe no
-PR, e pedidos abertos de revisores humanos impedem o APPROVE.
+(versão 1.7.0): veredito sem "approve com nits", pré-existente só quando cabe no
+PR, e pedidos abertos de revisores humanos impedem o APPROVE, menos as notas de liberação (QA manual, deploy, card de follow-up) de quem já aprovou o head.

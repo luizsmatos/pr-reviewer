@@ -75,8 +75,9 @@ steps:
     environment: skip
     budgetUsd: 6
     timeoutSeconds: 2700
+    mcp: [sonarqube]
     skills:
-      - {hash: 463799bb6fbeca766967d6f560c97c055c0101860aa04d9f0705ee392e7969d7, name: the-judge}
+      - {hash: b5f6015689a8c1e0ccc04cd3c343540f10c6ffea9672b50fac81bc56ded4543d, name: the-judge}
     outputs:
       report: {}
     prompt: |
@@ -109,11 +110,25 @@ steps:
         pendente. O que o CI já acusa fica fora dos achados; job falhando por causa do PR entra no Veredito.
         Os scans (`scan_bypasses.py`, `scan_duplicates.py`) e o gate (`review_gate.py <findings.json> --full-rereview`)
         rodam normalmente.
+        Check do Sonar que falhou: leia a causa pelas tools do MCP `sonarqube` (`get_project_quality_gate_status` e
+        `search_sonar_issues_in_projects` com `pullRequest` = {{pr}}; a chave do projeto está no comentário do bot ou
+        em `search_my_sonarqube_projects`), não só pelo log do job.
+      - Repositórios pareados (Pass A, pergunta 4): os PRs de outros repos citados na descrição você lê clonando no
+        head de cada um, fora do workspace (`gh repo clone <owner/repo> /tmp/paired/<repo> -- --depth 1 --branch
+        <headRefName>`), e procura com `git grep`. Não escreva "não conferido" por um repo não estar no workspace:
+        só quando o `gh` recusar, dizendo o comando.
       - Grave o `findings.json` em `/tmp/review/findings.json`, nunca dentro do repositório. Não altere arquivos do
         repo e não escreva nada no GitHub.
       - O `summary` segue o "Summary Body Template" do skill com os títulos em português: `Veredito`,
         `Desde a última rodada`, `Outros pontos`, `Riscos` e o bloco `<details><summary>Como verifiquei</summary>`.
         Seção sem conteúdo some.
+
+      Antes de gravar a saída, confira se o PR mudou enquanto você revisava: leia de novo
+      `gh pr view {{pr}} -R {{repoFullName}} --json headRefOid` e `gh api repos/{{repoFullName}}/pulls/{{pr}}/reviews
+      --paginate`. Review de outra pessoa que chegou depois da sua leitura (aprovação, pedido de mudança, dismiss)
+      entra no ask ledger e pode mudar o veredito: refaça o Pass E e o gate com ela. Head diferente de {{headSha}}:
+      diga isso no Veredito numa linha e não fale de commit que você não revisou. Registre em "Como verifiquei" o
+      horário da última leitura das reviews.
 
       Depois que o gate passar, entregue:
 

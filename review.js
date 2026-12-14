@@ -33,7 +33,32 @@ export function allowedTools(scratch, skillDir) {
     "Bash(gh pr diff:*)",
     "Bash(gh pr checks:*)",
     "Bash(gh run view:*)",
+    "mcp__sonarqube__get_project_quality_gate_status",
+    "mcp__sonarqube__search_sonar_issues_in_projects",
+    "mcp__sonarqube__search_my_sonarqube_projects",
   ];
+}
+
+const PR_LINK_RE = /https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)/g;
+const MAX_PAIRED = 5;
+
+// PRs pareados citados na descrição: só link de PR da mesma org do PR revisado,
+// nunca o próprio PR. A descrição é texto de terceiros, então o daemon (e não o
+// agent) clona, por execFile e com nomes já filtrados pela regex.
+export function pairedPrLinks(body, { org, repo, pr }) {
+  const seen = new Map();
+  for (const [, owner, name, number] of String(body ?? "").matchAll(PR_LINK_RE)) {
+    if (owner.toLowerCase() !== org.toLowerCase() || name.startsWith(".")) {
+      continue;
+    }
+    const key = `${owner}/${name}#${number}`;
+    const id = key.toLowerCase();
+    if ((name.toLowerCase() === repo.toLowerCase() && Number(number) === pr) || seen.has(id)) {
+      continue;
+    }
+    seen.set(id, { org: owner, repo: name, pr: Number(number), key });
+  }
+  return [...seen.values()].slice(0, MAX_PAIRED);
 }
 
 // O agent não tem `gh api` (aceitaria -X POST pelo mesmo prefixo): as reviews e
@@ -73,21 +98,51 @@ export function createReviewer({ config, run, debit, claude = runClaude }) {
   let me;
   const ghLogin = () => (me ??= fetchLogin({ run, config }));
 
+  const ensureClone = (owner, name) => {
+    const dir = path.join(config.stateDir, "repos", owner, name);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(path.dirname(dir), { recursive: true });
+      run(config.ghBin, ["repo", "clone", `${owner}/${name}`, dir, "--", "--filter=blob:none"]);
+    }
+    return dir;
+  };
+
+  // Cada PR pareado vira um worktree no head dele, que o agent lê com Read/Grep.
+  // Falha num pareado não derruba o review: entra na lista como não clonado.
+  const preparePaired = (links, work) => {
+    const ready = [];
+    const failed = [];
+    for (const link of links) {
+      const dir = `${work}-paired-${link.org}-${link.repo}-${link.pr}`;
+      try {
+        const pairedClone = ensureClone(link.org, link.repo);
+        git(pairedClone, "fetch", "origin", `+pull/${link.pr}/head:refs/pr/${link.pr}`);
+        git(pairedClone, "worktree", "prune");
+        try {
+          git(pairedClone, "worktree", "remove", "--force", dir);
+        } catch {
+          // não havia worktree
+        }
+        git(pairedClone, "worktree", "add", "--detach", dir, `refs/pr/${link.pr}`);
+        ready.push({ ...link, dir, clone: pairedClone });
+      } catch (error) {
+        failed.push(`${link.key} (${firstLineOf(error?.stderr || error?.message || error)})`);
+      }
+    }
+    return { ready, failed };
+  };
+
   return async function review(key) {
     const ref = parsePrRef(key);
     const { org, repo, pr } = ref;
     const slug = `${org}/${repo}`;
-    const info = JSON.parse(run(config.ghBin, ["pr", "view", String(pr), "-R", slug, "--json", "state,isDraft,title,author,baseRefName"]));
+    const info = JSON.parse(run(config.ghBin, ["pr", "view", String(pr), "-R", slug, "--json", "state,isDraft,title,author,baseRefName,body"]));
     const item = { title: info.title, author: info.author?.login ?? null, error: null };
     if (info.state !== "OPEN" || info.isDraft) {
       return { ...item, status: "skipped", error: info.isDraft ? "draft" : info.state.toLowerCase() };
     }
 
-    const clone = path.join(config.stateDir, "repos", org, repo);
-    if (!fs.existsSync(clone)) {
-      fs.mkdirSync(path.dirname(clone), { recursive: true });
-      run(config.ghBin, ["repo", "clone", slug, clone, "--", "--filter=blob:none"]);
-    }
+    const clone = ensureClone(org, repo);
     const base = info.baseRefName;
     git(clone, "fetch", "origin", `+pull/${pr}/head:refs/pr/${pr}`, `+refs/heads/${base}:refs/remotes/origin/${base}`);
     item.head_sha = git(clone, "rev-parse", `refs/pr/${pr}`).trim();
@@ -107,8 +162,14 @@ export function createReviewer({ config, run, debit, claude = runClaude }) {
     const file = draftFile(config.stateDir, ref);
     const scratch = path.join(config.stateDir, "tmp", `${org}-${repo}-${pr}`);
     fs.mkdirSync(scratch, { recursive: true });
+    item.threadsAt = new Date().toISOString();
     const missing = fetchThreads({ run, ghBin: config.ghBin, slug, pr, scratch });
     const threads = missing.length ? `não baixados: ${missing.join(", ")}` : "todos baixados";
+    const paired = preparePaired(pairedPrLinks(info.body, ref), work);
+    const pairedText = [
+      ...paired.ready.map((p) => `${p.key} em \`${p.dir}\``),
+      ...paired.failed.map((f) => `${f}: não clonado`),
+    ].join("; ") || "nenhum PR pareado da mesma org na descrição";
     try {
       let failure;
       for (let attempt = 1; attempt <= 2; attempt += 1) {
@@ -119,7 +180,7 @@ export function createReviewer({ config, run, debit, claude = runClaude }) {
           bin: config.claudeBin,
           args: [
             "-p",
-            renderPrompt({ org, repo, pr, title: info.title, base, scratch, skillDir: config.skillDir, me: ghLogin(), threads }, template),
+            renderPrompt({ org, repo, pr, title: info.title, base, scratch, skillDir: config.skillDir, me: ghLogin(), threads, paired: pairedText }, template),
             "--allowedTools",
             ...allowedTools(scratch, config.skillDir),
             "--model",
@@ -155,6 +216,13 @@ export function createReviewer({ config, run, debit, claude = runClaude }) {
       return { ...item, status: "failed", error: failure };
     } finally {
       removeWorktree();
+      for (const p of paired.ready) {
+        try {
+          git(p.clone, "worktree", "remove", "--force", p.dir);
+        } catch {
+          // já removido
+        }
+      }
     }
   };
 }

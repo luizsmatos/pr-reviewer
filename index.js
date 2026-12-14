@@ -43,7 +43,7 @@ function enqueueRequested() {
 
 const MAX_STALE_REQUEUES = 2;
 
-// Push depois do review reenfileira, até MAX_STALE_REQUEUES vezes por PR: um PR
+// Push ou review de outra pessoa depois do download das threads reenfileira, até MAX_STALE_REQUEUES vezes por PR: um PR
 // em push contínuo não pode gastar o orçamento do dia nem travar a fila. As outras
 // recusas (approve com achado grave, PR seu) deixam o item drafted com o
 // motivo; aí só o `publish` manual resolve.
@@ -72,8 +72,8 @@ function autoPublish(key) {
       return true;
     });
     if (requeued) {
-      log(`${key}: recebeu push depois do review — reenfileirado`);
-      return "reenfileirado (push depois do review)";
+      log(`${key}: ${firstLine(error)} — reenfileirado`);
+      return "reenfileirado (o PR mudou durante o review)";
     }
     const reason = firstLine(error).slice(0, 500);
     state.update((data) => {

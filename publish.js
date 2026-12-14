@@ -66,6 +66,16 @@ export function buildReview({ meta, summary, findings }, lines, { force = false 
   };
 }
 
+// Reviews de outras pessoas enviadas depois que o daemon baixou as threads: o
+// veredito foi decidido sem elas (security#930: o review dizia faltar uma
+// aprovação feita 7 minutos antes da publicação).
+export function reviewsAfter(reviews, since, me) {
+  if (!since) {
+    return [];
+  }
+  return reviews.filter((r) => r.user !== me && r.submitted_at && Date.parse(r.submitted_at) > Date.parse(since));
+}
+
 export function publish({ config, run, state, ref, force = false, now = () => new Date().toISOString() }) {
   const parsed = parsePrRef(ref, config.allowedOrgs);
   if (!parsed) {
@@ -77,12 +87,22 @@ export function publish({ config, run, state, ref, force = false, now = () => ne
   const draft = parseDraft(fs.readFileSync(draftFile(config.stateDir, parsed), "utf8"), parsed);
 
   const info = JSON.parse(gh("pr", "view", String(pr), "-R", slug, "--json", "headRefOid,baseRefName,author"));
-  if (info.author?.login === fetchLogin({ run, config })) {
+  const me = fetchLogin({ run, config });
+  if (info.author?.login === me) {
     throw new Error("PR seu: o review fica no rascunho, não vai para o GitHub");
   }
   if (info.headRefOid !== draft.meta.head_sha && !force) {
     const message = `o PR recebeu push depois do review (${draft.meta.head_sha.slice(0, 7)} → ${info.headRefOid.slice(0, 7)}) — rode review de novo ou use --force`;
     throw Object.assign(new Error(message), { stale: true });
+  }
+  const since = state.read().items[key]?.threadsAt;
+  if (since && !force) {
+    const out = gh("api", "--paginate", `repos/${slug}/pulls/${pr}/reviews`, "--jq", ".[] | {user: .user.login, state, submitted_at}");
+    const fresh = reviewsAfter(out.split("\n").filter(Boolean).map((line) => JSON.parse(line)), since, me);
+    if (fresh.length > 0) {
+      const who = fresh.map((r) => `${r.user} ${r.state}`).join(", ");
+      throw Object.assign(new Error(`review novo durante a análise (${who}) — rode review de novo ou use --force`), { stale: true });
+    }
   }
   const diff = gh("api", `repos/${slug}/compare/${info.baseRefName}...${draft.meta.head_sha}`, "-H", "Accept: application/vnd.github.diff");
   const payload = buildReview(draft, diffLines(diff), { force });

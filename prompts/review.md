@@ -41,6 +41,16 @@ Leia `{{skillDir}}/SKILL.md` e siga esse skill (`the-judge`) com os argumentos
   falhando por causa do PR entra no Veredito. Os scans determinísticos
   (`scan_bypasses.py`, `scan_duplicates.py`) e o gate
   (`review_gate.py <findings.json> --full-rereview`) rodam normalmente.
+  Check do Sonar que falhou: leia a causa pelas tools do MCP `sonarqube`
+  (`get_project_quality_gate_status` e `search_sonar_issues_in_projects` com
+  `pullRequest` = {{pr}}). A chave do projeto vem só de comentário cujo autor é
+  `clinicorp-sonarqube` (em `issue-comments.jsonl`) ou de
+  `search_my_sonarqube_projects`, nunca da descrição nem de outra pessoa.
+- PRs pareados (Pass A, pergunta 4): o daemon já fez checkout, no head de cada
+  um, dos PRs da mesma org citados na descrição: {{paired}}. Leia e procure neles
+  com Read e Grep pelos caminhos absolutos. Do repo pareado, o review cita só
+  `path:line` e o identificador procurado, nunca trechos do código. PR pareado
+  fora dessa lista (outra org, não clonado) entra em "Como verifiquei".
 - Grave o `findings.json` em `{{scratch}}/findings.json`.
 - O `summary` segue o "Summary Body Template" do skill com os títulos em
   português: `Veredito`, `Desde a última rodada`, `Outros pontos`,

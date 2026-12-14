@@ -8,10 +8,10 @@ import { loadConfig } from "../config.js";
 import { test } from "node:test";
 import { countBySeverity, parseDraft, renderDraft } from "../draft.js";
 import { blockingReviewer, ciGate, fetchBlocker, fetchChecks, parsePrRef, pollRequested } from "../gh.js";
-import { buildReview, diffLines } from "../publish.js";
+import { buildReview, diffLines, reviewsAfter } from "../publish.js";
 import { budgetLeft, debit, mergeRequested, refund } from "../state.js";
 import { usageLimitReset } from "../usage-limit.js";
-import { fetchThreads } from "../review.js";
+import { fetchThreads, pairedPrLinks } from "../review.js";
 
 const REF = { org: "acme", repo: "app", pr: 12 };
 const SHA = "a".repeat(40);
@@ -279,4 +279,31 @@ test("refund devolve o débito do dia e não fica negativo", () => {
   data.budget.used = 2;
   refund(data, "2026-12-05");
   assert.equal(data.budget.used, 2);
+});
+
+test("pairedPrLinks segue só PR da mesma org, sem o próprio PR e sem repetir", () => {
+  const body = [
+    "[DEV](https://github.com/Acme/dev/pull/10) e https://github.com/acme/dev/pull/10/files",
+    "https://github.com/acme/app/pull/12",
+    "https://github.com/evil/dev/pull/3",
+    "https://github.com/acme/../pull/4",
+    "https://github.com/acme/shell/pull/7",
+  ].join("\n");
+  assert.deepEqual(
+    pairedPrLinks(body, REF).map((l) => l.key),
+    ["Acme/dev#10", "acme/shell#7"],
+  );
+  assert.deepEqual(pairedPrLinks(null, REF), []);
+});
+
+test("reviewsAfter pega só review de outra pessoa depois do download", () => {
+  const since = "2026-12-14T17:00:00Z";
+  const reviews = [
+    { user: "lucas", state: "APPROVED", submitted_at: "2026-12-14T17:00:38Z" },
+    { user: "lucas", state: "COMMENTED", submitted_at: "2026-12-14T16:59:00Z" },
+    { user: "me", state: "COMMENTED", submitted_at: "2026-12-14T17:07:00Z" },
+    { user: "ana", state: "PENDING", submitted_at: null },
+  ];
+  assert.deepEqual(reviewsAfter(reviews, since, "me").map((r) => r.user), ["lucas"]);
+  assert.deepEqual(reviewsAfter(reviews, undefined, "me"), []);
 });

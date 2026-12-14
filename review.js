@@ -35,7 +35,6 @@ export function allowedTools(scratch, skillDir) {
     "Bash(gh run view:*)",
     "mcp__sonarqube__get_project_quality_gate_status",
     "mcp__sonarqube__search_sonar_issues_in_projects",
-    "mcp__sonarqube__search_my_sonarqube_projects",
   ];
 }
 
@@ -109,12 +108,20 @@ export function createReviewer({ config, run, debit, claude = runClaude }) {
 
   // Cada PR pareado vira um worktree no head dele, que o agent lê com Read/Grep.
   // Falha num pareado não derruba o review: entra na lista como não clonado.
-  const preparePaired = (links, work) => {
+  // Só PR pareado da mesma autora: ela consegue ler aquele repo, então o checkout
+  // feito com o acesso do dono do daemon não expõe nada que ela não veja. Link para
+  // PR de outra pessoa (ou repo que ela não lê) fica fora, mesmo na mesma org.
+  const preparePaired = (links, work, author) => {
     const ready = [];
     const failed = [];
     for (const link of links) {
       const dir = `${work}-paired-${link.org}-${link.repo}-${link.pr}`;
       try {
+        const pairedAuthor = run(config.ghBin, ["pr", "view", String(link.pr), "-R", `${link.org}/${link.repo}`, "--json", "author", "--jq", ".author.login"]).trim();
+        if (!author || pairedAuthor !== author) {
+          failed.push(`${link.key} (autor ${pairedAuthor || "desconhecido"} diferente do autor do PR revisado)`);
+          continue;
+        }
         const pairedClone = ensureClone(link.org, link.repo);
         git(pairedClone, "fetch", "origin", `+pull/${link.pr}/head:refs/pr/${link.pr}`);
         git(pairedClone, "worktree", "prune");
@@ -165,7 +172,7 @@ export function createReviewer({ config, run, debit, claude = runClaude }) {
     item.threadsAt = new Date().toISOString();
     const missing = fetchThreads({ run, ghBin: config.ghBin, slug, pr, scratch });
     const threads = missing.length ? `não baixados: ${missing.join(", ")}` : "todos baixados";
-    const paired = preparePaired(pairedPrLinks(info.body, ref), work);
+    const paired = preparePaired(pairedPrLinks(info.body, ref), work, item.author);
     const pairedText = [
       ...paired.ready.map((p) => `${p.key} em \`${p.dir}\``),
       ...paired.failed.map((f) => `${f}: não clonado`),

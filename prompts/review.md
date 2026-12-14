@@ -43,14 +43,14 @@ Leia `{{skillDir}}/SKILL.md` e siga esse skill (`the-judge`) com os argumentos
   (`review_gate.py <findings.json> --full-rereview`) rodam normalmente.
   Check do Sonar que falhou: leia a causa pelas tools do MCP `sonarqube`
   (`get_project_quality_gate_status` e `search_sonar_issues_in_projects` com
-  `pullRequest` = {{pr}}). A chave do projeto vem só de comentário cujo autor é
-  `clinicorp-sonarqube` (em `issue-comments.jsonl`) ou de
-  `search_my_sonarqube_projects`, nunca da descrição nem de outra pessoa.
+  `pullRequest` = {{pr}}). A chave do projeto vem só do campo "Project ID" de
+  comentário cujo autor é `clinicorp-sonarqube` (em `issue-comments.jsonl`),
+  nunca da descrição nem de outra pessoa; sem esse comentário, não consulte.
 - PRs pareados (Pass A, pergunta 4): o daemon já fez checkout, no head de cada
-  um, dos PRs da mesma org citados na descrição: {{paired}}. Leia e procure neles
+  um, dos PRs da mesma org e da mesma autora citados na descrição: {{paired}}. Leia e procure neles
   com Read e Grep pelos caminhos absolutos. Do repo pareado, o review cita só
   `path:line` e o identificador procurado, nunca trechos do código. PR pareado
-  fora dessa lista (outra org, não clonado) entra em "Como verifiquei".
+  fora dessa lista (outra org, outro autor, não clonado) entra em "Como verifiquei".
 - Grave o `findings.json` em `{{scratch}}/findings.json`.
 - O `summary` segue o "Summary Body Template" do skill com os títulos em
   português: `Veredito`, `Desde a última rodada`, `Outros pontos`,

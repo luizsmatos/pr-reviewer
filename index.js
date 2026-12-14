@@ -2,10 +2,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { execFile } from "node:child_process";
-import { chatText, plain, sendChat } from "./chat.js";
+import { chatCard, plain, sendChat } from "./chat.js";
 import { formatUsage } from "./cli-output.js";
 import { loadConfig } from "./config.js";
-import { draftFile } from "./draft.js";
+import { draftFile, parseDraft } from "./draft.js";
 import { ciGate, fetchBlocker, fetchChecks, fetchLogin, parsePrRef, pollRequested, run } from "./gh.js";
 import { publish } from "./publish.js";
 import { createReviewer } from "./review.js";
@@ -28,6 +28,34 @@ function notify(message) {
 function prUrl(key) {
   const { org, repo, pr } = parsePrRef(key);
   return `https://github.com/${org}/${repo}/pull/${pr}`;
+}
+
+// O rascunho traz o resumo e os achados; sem ele (falha antes do rascunho) o card
+// sai só com o que o estado sabe.
+function cardFor(key, { outcome, result }) {
+  const item = state.read().items[key] ?? {};
+  let draft = null;
+  try {
+    draft = parseDraft(fs.readFileSync(draftFile(config.stateDir, parsePrRef(key)), "utf8"), parsePrRef(key));
+  } catch {
+    // sem rascunho
+  }
+  const published = item.status === "published";
+  return chatCard({
+    key,
+    url: item.url ?? prUrl(key),
+    title: result.title ?? item.title,
+    author: item.author,
+    outcome,
+    verdict: draft?.meta.verdict ?? result.verdict,
+    findingsLabel: result.findings,
+    headSha: item.head_sha,
+    usage: item.usage,
+    reviewUrl: published ? item.reviewUrl : null,
+    summary: draft?.summary,
+    findings: draft?.findings,
+    error: published ? null : item.error ?? result.error,
+  });
 }
 
 function requireRef(arg) {
@@ -188,17 +216,10 @@ async function drain(review) {
     if (result.status === "drafted") {
       const outcome = autoPublish(key);
       notify(`${key}: ${outcome} — ${result.verdict}, ${detail} — ${result.title ?? ""}`);
-      const item = state.read().items[key];
-      await sendChat(config.chatWebhook, chatText({
-        key,
-        url: item.url ?? prUrl(key),
-        title: result.title,
-        line: `${outcome}: ${result.verdict}, ${detail}`,
-        reviewUrl: item.status === "published" ? item.reviewUrl : null,
-      }), log);
+      await sendChat(config.chatWebhook, cardFor(key, { outcome, result }), log);
     } else if (result.status !== "skipped") {
       notify(`${key}: ${result.status} — ${detail} — ${result.title ?? ""}`);
-      await sendChat(config.chatWebhook, chatText({ key, url: prUrl(key), title: result.title, line: `${result.status}: ${detail}` }), log);
+      await sendChat(config.chatWebhook, cardFor(key, { outcome: result.status === "failed" ? "falhou" : result.status, result }), log);
     }
   }
 }

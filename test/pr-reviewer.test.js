@@ -12,7 +12,7 @@ import { buildReview, diffLines, reviewsAfter } from "../publish.js";
 import { budgetLeft, debit, mergeRequested, refund } from "../state.js";
 import { usageLimitReset } from "../usage-limit.js";
 import { fetchThreads, pairedPrLinks } from "../review.js";
-import { chatText } from "../chat.js";
+import { chatCard, chatText, topFindings, verdictLine } from "../chat.js";
 
 const REF = { org: "acme", repo: "app", pr: 12 };
 const SHA = "a".repeat(40);
@@ -322,4 +322,30 @@ test("chatText neutraliza marcação do Chat vinda do título e só linka GitHub
     "<https://github.com/acme/app/pull/12|acme/app#12> — fix ‹users/all› ¦x\npublicado: approve, sem achados\n<https://github.com/acme/app/pull/12#pullrequestreview-1|abrir o review>",
   );
   assert.equal(chatText({ key: "k", url: "https://evil.example/x", title: "t", line: "l" }), "k — t\nl");
+});
+
+test("chatCard escapa o texto do PR, ordena achados e só cria botões para o GitHub", () => {
+  const card = chatCard({
+    key: "acme/app#12",
+    url: "https://github.com/acme/app/pull/12",
+    title: "fix <b>x</b>",
+    author: "ana",
+    outcome: "publicado",
+    verdict: "request_changes",
+    findingsLabel: "1 major, 1 nit",
+    headSha: SHA,
+    usage: { durationMs: 185177, costUsd: 2.339 },
+    reviewUrl: "https://evil.example/r",
+    summary: "### Veredito\nREQUEST_CHANGES. Falta <users/all> tratar o erro.\n\n### Riscos\n- x",
+    findings: [finding({ severity: "nit", body: "🟡 nit" }), finding({ severity: "major", body: "🟠 grave\nmais" })],
+  }).cardsV2[0].card;
+  assert.equal(card.header.subtitle, "fix &lt;b&gt;x&lt;/b&gt;");
+  const texts = JSON.stringify(card);
+  assert.match(texts, /Falta &lt;users\/all&gt; tratar o erro\./);
+  assert.match(texts, /3 min 5 s · US\$ 2\.34/);
+  assert.doesNotMatch(texts, /evil\.example/);
+  const buttons = card.sections.at(-1).widgets[0].buttonList.buttons;
+  assert.deepEqual(buttons.map((b) => b.text), ["Abrir PR"]);
+  assert.deepEqual(topFindings([finding({ severity: "nit" }), finding({ severity: "major", body: "🟠 grave\nmais" })]).map((f) => [f.severity, f.text]), [["major", "grave"], ["nit", "b"]]);
+  assert.equal(verdictLine("### Veredito\nAPPROVE. Nada falta."), "Nada falta.");
 });

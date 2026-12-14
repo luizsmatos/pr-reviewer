@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { execFile } from "node:child_process";
+import { chatText, plain, sendChat } from "./chat.js";
 import { formatUsage } from "./cli-output.js";
 import { loadConfig } from "./config.js";
 import { draftFile } from "./draft.js";
@@ -22,6 +23,11 @@ const firstLine = (error) => String(error?.stderr || error?.message || error).tr
 function notify(message) {
   const safe = String(message).replaceAll('"', "'").slice(0, 200);
   execFile("osascript", ["-e", `display notification "${safe}" with title "pr-reviewer" sound name "Ping"`], () => {});
+}
+
+function prUrl(key) {
+  const { org, repo, pr } = parsePrRef(key);
+  return `https://github.com/${org}/${repo}/pull/${pr}`;
 }
 
 function requireRef(arg) {
@@ -142,6 +148,7 @@ function pauseUntil(key, { resetAt, error }) {
   const until = new Date(resetAt).toLocaleString("pt-BR");
   log(`${key}: limite de uso do claude — fila pausada até ${until} (${error})`);
   notify(`limite de uso do claude — fila pausada até ${until}`);
+  sendChat(config.chatWebhook, plain(`pr-reviewer: limite de uso do claude — fila pausada até ${until}`), log);
 }
 
 async function drain(review) {
@@ -179,9 +186,19 @@ async function drain(review) {
     const detail = result.status === "drafted" ? result.findings : result.error;
     log(`${key}: ${result.status} — ${detail}`);
     if (result.status === "drafted") {
-      notify(`${key}: ${autoPublish(key)} — ${result.verdict}, ${detail} — ${result.title ?? ""}`);
+      const outcome = autoPublish(key);
+      notify(`${key}: ${outcome} — ${result.verdict}, ${detail} — ${result.title ?? ""}`);
+      const item = state.read().items[key];
+      await sendChat(config.chatWebhook, chatText({
+        key,
+        url: item.url ?? prUrl(key),
+        title: result.title,
+        line: `${outcome}: ${result.verdict}, ${detail}`,
+        reviewUrl: item.status === "published" ? item.reviewUrl : null,
+      }), log);
     } else if (result.status !== "skipped") {
       notify(`${key}: ${result.status} — ${detail} — ${result.title ?? ""}`);
+      await sendChat(config.chatWebhook, chatText({ key, url: prUrl(key), title: result.title, line: `${result.status}: ${detail}` }), log);
     }
   }
 }

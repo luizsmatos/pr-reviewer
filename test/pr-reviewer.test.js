@@ -12,6 +12,7 @@ import { buildReview, diffLines, reviewsAfter } from "../publish.js";
 import { budgetLeft, debit, mergeRequested, refund } from "../state.js";
 import { usageLimitReset } from "../usage-limit.js";
 import { fetchThreads, pairedPrLinks } from "../review.js";
+import { chatText } from "../chat.js";
 
 const REF = { org: "acme", repo: "app", pr: 12 };
 const SHA = "a".repeat(40);
@@ -306,4 +307,19 @@ test("reviewsAfter pega só review de outra pessoa depois do download", () => {
   ];
   assert.deepEqual(reviewsAfter(reviews, since, "me").map((r) => r.user), ["lucas"]);
   assert.deepEqual(reviewsAfter(reviews, undefined, "me"), []);
+});
+
+test("chatText neutraliza marcação do Chat vinda do título e só linka GitHub", () => {
+  const text = chatText({
+    key: "acme/app#12",
+    url: "https://github.com/acme/app/pull/12",
+    title: "fix <users/all> |x",
+    line: "publicado: approve, sem achados",
+    reviewUrl: "https://github.com/acme/app/pull/12#pullrequestreview-1",
+  });
+  assert.equal(
+    text,
+    "<https://github.com/acme/app/pull/12|acme/app#12> — fix ‹users/all› ¦x\npublicado: approve, sem achados\n<https://github.com/acme/app/pull/12#pullrequestreview-1|abrir o review>",
+  );
+  assert.equal(chatText({ key: "k", url: "https://evil.example/x", title: "t", line: "l" }), "k — t\nl");
 });

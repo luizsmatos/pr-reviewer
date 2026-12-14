@@ -27,6 +27,7 @@ export function loadConfig(env = process.env) {
     maxPerDay: Number(env.MAX_PER_DAY || Infinity),
     checksMaxWaitMin: Number(env.CHECKS_MAX_WAIT_MIN || 45),
     ghBin: env.GH_BIN || "gh",
+    chatWebhook: env.CHAT_WEBHOOK || "",
     stateDir: expandHome(env.STATE_DIR || "~/.pr-reviewer"),
     skillDir: path.resolve(ROOT, expandHome(env.SKILL_DIR || "skills/the-judge")),
     promptFile: path.resolve(ROOT, expandHome(env.REVIEW_PROMPT || "prompts/review.md")),

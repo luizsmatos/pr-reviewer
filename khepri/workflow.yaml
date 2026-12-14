@@ -111,12 +111,18 @@ steps:
         Os scans (`scan_bypasses.py`, `scan_duplicates.py`) e o gate (`review_gate.py <findings.json> --full-rereview`)
         rodam normalmente.
         Check do Sonar que falhou: leia a causa pelas tools do MCP `sonarqube` (`get_project_quality_gate_status` e
-        `search_sonar_issues_in_projects` com `pullRequest` = {{pr}}; a chave do projeto está no comentário do bot ou
-        em `search_my_sonarqube_projects`), não só pelo log do job.
-      - Repositórios pareados (Pass A, pergunta 4): os PRs de outros repos citados na descrição você lê clonando no
-        head de cada um, fora do workspace (`gh repo clone <owner/repo> /tmp/paired/<repo> -- --depth 1 --branch
-        <headRefName>`), e procura com `git grep`. Não escreva "não conferido" por um repo não estar no workspace:
-        só quando o `gh` recusar, dizendo o comando.
+        `search_sonar_issues_in_projects` com `pullRequest` = {{pr}}), não só pelo log do job. A chave do projeto vem
+        só de comentário cujo autor é `clinicorp-sonarqube` ou de `search_my_sonarqube_projects`, nunca da descrição
+        nem de comentário de outra pessoa.
+      - Repositórios pareados (Pass A, pergunta 4): siga só link de PR (`https://github.com/<owner>/<repo>/pull/<n>`)
+        citado na descrição, e só quando `<owner>` for o mesmo dono de {{repoFullName}}; outro dono fica fora, dito em
+        "Como verifiquei". Para cada um, leia `gh pr view <url> --json headRepository,headRepositoryOwner,headRefName`
+        e confira os valores antes de usar: dono e repo com `^[A-Za-z0-9_.-]+$` e o mesmo dono de {{repoFullName}},
+        branch com `^[A-Za-z0-9._/-]+$`. Valor fora do padrão: não clone, registre e siga. Com os valores conferidos,
+        sempre entre aspas simples: `gh repo clone '<owner>/<repo>' '/tmp/paired/<repo>' -- --depth 1 --branch
+        '<headRefName>'`, e procure com `git grep`. Do repo pareado, o review cita só `path:line` e o identificador
+        procurado, nunca trechos do código. Não escreva "não conferido" por um repo não estar no workspace: só
+        quando o `gh` recusar, dizendo o comando.
       - Grave o `findings.json` em `/tmp/review/findings.json`, nunca dentro do repositório. Não altere arquivos do
         repo e não escreva nada no GitHub.
       - O `summary` segue o "Summary Body Template" do skill com os títulos em português: `Veredito`,
